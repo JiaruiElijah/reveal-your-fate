@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reveal Your Fate</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./vendor/p5.min.js" defer></script>
+  <script src="./vendor/ml5.min.js" defer></script>
+  <script src="./arcana-deck.js" defer></script>
+  <script src="./arcana-meanings.js" defer></script>
+  <script src="./reading-core.js" defer></script>
+  <script src="./arcana-templates.js" defer></script>
+  <script src="./pattern-renderer.js" defer></script>
+  <script src="./card-colorizer.js" defer></script>
+  <script src="./crystal-gems.js" defer></script>
+  <script src="./welcome-bokeh.js" defer></script>
+  <script src="./stroke-trail.js" defer></script>
+  <script src="./card-stroke-replay.js" defer></script>
+  <script src="./card-sounds.js" defer></script>
+  <script src="./main.js" defer></script>
+</head>
+<body>
+  <main>
+    <section id="welcome-stage" aria-labelledby="welcome-title">
+      <canvas id="welcome-bokeh" aria-hidden="true"></canvas>
+      <div class="welcome-crystal-field" aria-hidden="true">
+        <canvas class="welcome-crystals" data-plane="far"></canvas>
+        <canvas class="welcome-crystals" data-plane="middle"></canvas>
+        <canvas class="welcome-crystals" data-plane="near"></canvas>
+      </div>
+      <h1 id="welcome-title"><button id="begin" type="button" aria-controls="drawing-stage" disabled>Reveal your fate</button></h1>
+    </section>
+
+    <section id="drawing-stage" aria-labelledby="drawing-title" data-symmetry="both" hidden>
+      <canvas id="drawing-bokeh" aria-hidden="true"></canvas>
+      <header class="drawing-heading">
+        <h1 id="drawing-title" tabindex="-1">Draw your symbol</h1>
+        <p id="instruction"><span id="message" role="status">Draw in any quadrant.</span></p>
+      </header>
+      <div class="drawing-board">
+        <div class="dial-engraving" aria-hidden="true">
+          <span class="dial-rim"></span>
+          <span class="dial-track"></span>
+          <span class="dial-nodes"></span>
+          <span class="dial-pulse"></span>
+        </div>
+        <div id="drawing-window"><canvas id="stroke-trail" aria-hidden="true"></canvas></div>
+        <div class="drawing-axes" aria-hidden="true">
+          <span class="drawing-axis drawing-axis--horizontal"></span>
+          <span class="drawing-axis drawing-axis--vertical"></span>
+        </div>
+      </div>
+      <button id="action" class="primary-action" type="button" disabled>Draw cards <span aria-hidden="true">→</span></button>
+      <div class="drawing-panel">
+        <div id="drawing-tools">
+          <div class="tool-group" role="group" aria-label="Symmetry">
+            <span class="tool-label" aria-hidden="true">Symmetry</span>
+            <button type="button" data-symmetry="both" aria-pressed="true" title="Mirror across both axes">Both</button>
+            <button type="button" data-symmetry="vertical" aria-pressed="false" title="Mirror left and right">Vertical</button>
+            <button type="button" data-symmetry="horizontal" aria-pressed="false" title="Mirror top and bottom">Horizontal</button>
+            <button type="button" data-symmetry="none" aria-pressed="false" title="Draw without mirroring">None</button>
+          </div>
+          <div class="tool-group" role="group" aria-label="Drawing and history">
+            <button type="button" data-tool="pen" aria-pressed="true" aria-expanded="false" aria-controls="pen-settings">Pen <span aria-hidden="true" class="pen-chevron">▾</span></button>
+            <button type="button" data-tool="eraser" aria-pressed="false">Eraser</button>
+            <button type="button" id="undo" title="Undo (Ctrl or Command + Z)" disabled>Undo</button>
+            <button type="button" id="redo" title="Redo (Ctrl or Command + Shift + Z)" disabled>Redo</button>
+          </div>
+          <div id="pen-settings" hidden>
+            <label for="pen-size">Brush size</label>
+            <input id="pen-size" type="range" min="1" max="12" step="0.5" value="4" aria-valuetext="4 pixels">
+            <output id="pen-size-value" for="pen-size" aria-hidden="true">4 px</output>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="reading-stage" aria-label="Card reading" hidden>
+      <canvas id="reading-bokeh" aria-hidden="true"></canvas>
+      <img id="reading-backdrop" alt="" aria-hidden="true" hidden>
+      <div id="reading-loading" hidden>
+        <div class="loading-seal"><img id="loading-pattern" alt="Your drawn pattern"></div>
+      </div>
+      <p id="reading-message" role="status" tabindex="-1"></p>
+      <div id="card-scene" hidden>
+        <div id="pick-fan" role="group" aria-label="Choose 3 cards from the deck" hidden></div>
+        <ol id="reading-cards" aria-label="Your three cards"></ol>
+        <div class="reading-footer">
+          <button id="restart" class="text-action" type="button" hidden>Draw again</button>
+          <button id="read-meanings" class="text-action" type="button" hidden>Read meanings <span aria-hidden="true">→</span></button>
+        </div>
+      </div>
+      <section id="meaning-scene" aria-labelledby="meaning-title" hidden>
+        <div class="meaning-layout">
+          <div class="meaning-card-stage"><img id="meaning-card" alt=""></div>
+          <div class="meaning-copy">
+            <p id="meaning-position"></p>
+            <h1 id="meaning-title" tabindex="-1" aria-describedby="meaning-position meaning-orientation"></h1>
+            <p id="meaning-orientation"></p>
+            <h2 id="meaning-headline"></h2>
+            <p id="meaning-body"></p>
+            <nav class="meaning-nav" aria-label="Card meanings">
+              <button id="meaning-prev" class="text-action" type="button">Back to cards</button>
+              <button id="meaning-next" class="text-action" type="button">Next card <span aria-hidden="true">→</span></button>
+              <button id="meaning-restart" class="text-action" type="button" hidden>Draw again</button>
+            </nav>
+          </div>
+        </div>
+      </section>
+      <template id="reading-card-template">
+        <li class="card-slot">
+          <button class="reading-card" type="button">
+            <span class="card-turn">
+              <span class="card-face card-back" aria-hidden="true">
+                <img class="card-back-art" alt="" draggable="false">
+              </span>
+              <span class="card-face card-front" aria-hidden="true"></span>
+            </span>
+          </button>
+          <p class="card-caption" hidden><strong></strong><span></span></p>
+        </li>
+      </template>
+    </section>
+  </main>
+  <button id="sound-toggle" type="button" aria-label="Sound effects" aria-pressed="false" hidden disabled>
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M11 5 6 9H3v6h3l5 4z" />
+      <path data-sound-on d="M15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12" />
+      <path data-sound-off d="m16 9 6 6m0-6-6 6" />
+    </svg>
+  </button>
+</body>
+</html>
