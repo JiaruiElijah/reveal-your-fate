@@ -8,7 +8,7 @@ const DRAW_HALF = DRAW_SIZE / 2;
 const CARD_WIDTH = 151;
 const ERASER_WIDTH = 10;
 const HISTORY_LIMIT = 64;
-const PATTERN_PREVIEW_MS = 1000;
+const PATTERN_PREVIEW_MS = 4000;
 const DIAL_REVEAL_MS = 740;
 const HAND_SIZE = 3;
 const FAN_SWEEP_MS = 940;
@@ -109,9 +109,6 @@ window.setup = function setup() {
   canvas.addEventListener("lostpointercapture", endStroke);
   beginButton.addEventListener("click", beginDrawing);
   beginButton.disabled = false;
-  window.TarotCardColorizer?.preload().catch((error) => {
-    console.warn("Could not warm up the card color model", error);
-  });
   if (soundToggle && sounds) {
     syncSoundToggle();
     soundToggle.disabled = false;
@@ -552,6 +549,9 @@ async function beginDrawing() {
   stopWelcomeCrystals?.();
   stopWelcomeBokeh?.();
   departure?.cancel();
+  window.TarotCardColorizer?.preload().catch((error) => {
+    console.warn("Could not warm up the card color model", error);
+  });
   updateInterface();
   redraw();
   drawingStage.scrollIntoView({ block: "start" });
@@ -580,37 +580,43 @@ async function beginReading() {
     readingLoading.style.setProperty("--pattern-preview-duration", `${PATTERN_PREVIEW_MS}ms`);
     readingLoading.hidden = false;
 
-    const backLineArt = await renderer.renderBack(normalizedPattern, window.TarotTemplateData);
-    const coloredBack = window.TarotCardColorizer.colorize(backLineArt).catch((error) => {
-      console.warn("Could not color the card back", error);
-      return null;
-    });
-    await new Promise((resolve) => setTimeout(resolve, PATTERN_PREVIEW_MS));
+    const [{ image: back, colored }] = await Promise.all([
+      prepareCardBack(normalizedPattern),
+      new Promise((resolve) => setTimeout(resolve, PATTERN_PREVIEW_MS))
+    ]);
 
     const shuffled = readingCore.shuffleDeck(deck);
-    const currentDraft = {
+    draft = {
       drawingSnapshot, normalizedPattern, strokes: capturePenStrokes(), selectedIds: [], busy: false,
-      slots: Array.from({ length: HAND_SIZE }, (_, index) => createCardSlot(index, backLineArt.src))
+      slots: Array.from({ length: HAND_SIZE }, (_, index) => createCardSlot(index, back.src))
     };
-    draft = currentDraft;
     pickFan.inert = true;
     spread.replaceChildren(...draft.slots);
     pickFan.replaceChildren(...shuffled.map((card, index) =>
-      createFanCard(card, index, shuffled.length, backLineArt.src)
+      createFanCard(card, index, shuffled.length, back.src)
     ));
-    void coloredBack.then((image) => {
-      if (!image || draft !== currentDraft) return;
-      for (const art of cardScene.querySelectorAll(".card-back-art")) art.src = image.src;
-    });
     cardScene.dataset.fanOpening = "";
     setReadingPhase("picking");
     readingMessage.textContent = "Unfolding the deck…";
     await openFan();
     pickFan.inert = false;
-    readingMessage.textContent = `Choose ${HAND_SIZE} cards.`;
+    readingMessage.textContent = colored
+      ? `Choose ${HAND_SIZE} cards.`
+      : `Choose ${HAND_SIZE} cards. The backs are shown in line art.`;
     pickFan.firstElementChild.focus({ preventScroll: true });
   } catch (error) {
     recoverDrawing(error);
+  }
+}
+
+async function prepareCardBack(pattern) {
+  const lineArt = await window.TarotPatternRenderer.renderBack(pattern, window.TarotTemplateData);
+  try {
+    const image = await window.TarotCardColorizer.colorize(lineArt);
+    return { image, colored: true };
+  } catch (error) {
+    console.warn("Could not color the card back", error);
+    return { image: lineArt, colored: false };
   }
 }
 
@@ -722,7 +728,7 @@ async function pickCard(cardId, source) {
     const lineArt = await window.TarotPatternRenderer.render(
       reading.drawingSnapshot, reading.cards, window.TarotTemplateData, draft.normalizedPattern
     );
-    readingMessage.textContent = "Loading the color model…";
+    readingMessage.textContent = "Coloring your cards…";
     const [, { fronts, failures }] = await Promise.all([
       openSpread(draft.slots.map((cardSlot) => cardSlot.querySelector("button"))),
       colorCardFronts(lineArt)
@@ -753,7 +759,6 @@ async function colorCardFronts(lineArt) {
     return { fronts: lineArt, failures: lineArt.length };
   }
 
-  readingMessage.textContent = "Coloring your cards…";
   const hueShifts = [-18, -12, -6, 6, 12, 18];
   const results = await Promise.allSettled(lineArt.map((front) => {
     const [hue] = hueShifts.splice(readingCore.randomInt(hueShifts.length), 1);
