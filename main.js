@@ -549,9 +549,6 @@ async function beginDrawing() {
   stopWelcomeCrystals?.();
   stopWelcomeBokeh?.();
   departure?.cancel();
-  window.TarotCardColorizer?.preload().catch((error) => {
-    console.warn("Could not warm up the card color model", error);
-  });
   updateInterface();
   redraw();
   drawingStage.scrollIntoView({ block: "start" });
@@ -580,14 +577,17 @@ async function beginReading() {
     readingLoading.style.setProperty("--pattern-preview-duration", `${PATTERN_PREVIEW_MS}ms`);
     readingLoading.hidden = false;
 
+    const [backPalette, ...frontPalettes] = window.TarotCardColorizer.pickPalettes(
+      HAND_SIZE + 1, readingCore.randomInt
+    );
     const [{ image: back, colored }] = await Promise.all([
-      prepareCardBack(normalizedPattern),
+      prepareCardBack(normalizedPattern, backPalette),
       new Promise((resolve) => setTimeout(resolve, PATTERN_PREVIEW_MS))
     ]);
 
     const shuffled = readingCore.shuffleDeck(deck);
     draft = {
-      drawingSnapshot, normalizedPattern, strokes: capturePenStrokes(), selectedIds: [], busy: false,
+      drawingSnapshot, normalizedPattern, frontPalettes, strokes: capturePenStrokes(), selectedIds: [], busy: false,
       slots: Array.from({ length: HAND_SIZE }, (_, index) => createCardSlot(index, back.src))
     };
     pickFan.inert = true;
@@ -609,10 +609,10 @@ async function beginReading() {
   }
 }
 
-async function prepareCardBack(pattern) {
+async function prepareCardBack(pattern, palette) {
   const lineArt = await window.TarotPatternRenderer.renderBack(pattern, window.TarotTemplateData);
   try {
-    const image = await window.TarotCardColorizer.colorize(lineArt);
+    const image = await window.TarotCardColorizer.colorize(lineArt, palette);
     return { image, colored: true };
   } catch (error) {
     console.warn("Could not color the card back", error);
@@ -731,7 +731,7 @@ async function pickCard(cardId, source) {
     readingMessage.textContent = "Coloring your cards…";
     const [, { fronts, failures }] = await Promise.all([
       openSpread(draft.slots.map((cardSlot) => cardSlot.querySelector("button"))),
-      colorCardFronts(lineArt)
+      colorCardFronts(lineArt, draft.frontPalettes)
     ]);
     readingPattern = { canvas: draft.normalizedPattern, strokes: draft.strokes };
     draft.slots.forEach((cardSlot, index) => {
@@ -749,17 +749,11 @@ async function pickCard(cardId, source) {
   }
 }
 
-async function colorCardFronts(lineArt) {
+async function colorCardFronts(lineArt, palettes) {
   const colorizer = window.TarotCardColorizer;
-  try {
-    if (!colorizer) throw new Error("Card colorizer is unavailable.");
-    await colorizer.preload();
-  } catch (error) {
-    console.warn("Could not load the card color model", error);
-    return { fronts: lineArt, failures: lineArt.length };
-  }
-
-  const results = await Promise.allSettled(lineArt.map((front) => colorizer.colorize(front)));
+  const results = await Promise.allSettled(
+    lineArt.map((front, index) => colorizer.colorize(front, palettes[index]))
+  );
   let failures = 0;
   const fronts = results.map((result, index) => {
     if (result.status === "fulfilled") return result.value;

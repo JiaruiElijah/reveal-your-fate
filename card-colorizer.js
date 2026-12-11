@@ -1,100 +1,65 @@
 (() => {
-  "use strict";
+  const PALETTES = [
+    { background: ["#07102b", "#16346c", "#4267ae"], ink: ["#a55813", "#edae41", "#fff0aa"] },
+    { background: ["#280619", "#711c42", "#b45673"], ink: ["#aa783f", "#e9c38a", "#fff3dc"] },
+    { background: ["#05231c", "#0d6246", "#46a482"], ink: ["#b63772", "#f283b8", "#ffdae8"] },
+    { background: ["#1b0a31", "#54276d", "#9756a1"], ink: ["#759926", "#cae658", "#f9ffc1"] },
+    { background: ["#111015", "#33313a", "#706b73"], ink: ["#b24d20", "#f6904c", "#ffdbb5"] },
+    { background: ["#03252e", "#07586c", "#2ba3ac"], ink: ["#b84536", "#ff8f75", "#ffd4bd"] },
+    { background: ["#30080b", "#8b1f22", "#c95343"], ink: ["#699fc9", "#bde0f3", "#f3fbff"] },
+    { background: ["#19200b", "#465c23", "#899c4c"], ink: ["#9c449c", "#dc92da", "#ffe2f7"] }
+  ];
 
-  const MODEL_PATH = "./assets/pix2pix_v2_step95700.pict";
-  const MODEL_SIZE = 256;
-  const LOAD_LIMIT_MS = 90_000;
-  const TRANSFER_LIMIT_MS = 45_000;
-  const DECODE_LIMIT_MS = 12_000;
-  let loading;
-  let transferQueue = Promise.resolve();
+  const MAX_CARD_SIDE = 850;
 
-  function withTimeout(promise, milliseconds, message) {
-    let timer;
-    const deadline = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(message)), milliseconds);
-    });
-    return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+  function pickPalettes(count, randomInt) {
+    const available = [...PALETTES];
+    return Array.from({ length: count }, () => available.splice(randomInt(available.length), 1)[0]);
   }
 
-  function preload() {
-    if (!loading) {
-      const ml5 = globalThis.ml5;
-      if (typeof ml5?.pix2pix !== "function") {
-        return Promise.reject(new Error("The Pix2Pix library is unavailable."));
-      }
-      loading = Promise.resolve().then(() => ml5.pix2pix(MODEL_PATH)).then((model) => {
-        if (typeof model?.transfer !== "function") {
-          throw new Error("The Pix2Pix model is invalid.");
-        }
-        return model;
-      }).catch((error) => {
-        loading = undefined;
-        throw new Error("Could not load the Pix2Pix model.", { cause: error });
-      });
-    }
-    // Keep the original download shared even if a waiting caller times out.
-    return withTimeout(loading, LOAD_LIMIT_MS, "The Pix2Pix model took too long to load.");
-  }
-
-  function makeCanvas(width, height) {
+  async function colorize(lineArt, palette) {
+    const scale = Math.min(1, MAX_CARD_SIDE / Math.max(lineArt.naturalWidth, lineArt.naturalHeight));
     const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext("2d", { alpha: false });
-    if (!context) throw new Error("The browser could not create a drawing surface.");
-    return { canvas, context };
-  }
+    const width = canvas.width = Math.round(lineArt.naturalWidth * scale);
+    const height = canvas.height = Math.round(lineArt.naturalHeight * scale);
+    const context = canvas.getContext("2d");
 
-  async function transferCard(model, front) {
-    await withTimeout(front.decode(), DECODE_LIMIT_MS, "The card line drawing took too long to decode.");
-    if (!front.naturalWidth || !front.naturalHeight) throw new Error("The card line drawing is empty.");
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, width, height);
+    context.drawImage(lineArt, 0, 0, width, height);
 
-    // Match the training padding: a 1000 × 1700 card fits at (52, 0) with size 151 × 256.
-    const scale = MODEL_SIZE / Math.max(front.naturalWidth, front.naturalHeight);
-    const width = Math.max(1, Math.round(front.naturalWidth * scale));
-    const height = Math.max(1, Math.round(front.naturalHeight * scale));
-    const x = Math.floor((MODEL_SIZE - width) / 2);
-    const y = Math.floor((MODEL_SIZE - height) / 2);
-    const input = makeCanvas(MODEL_SIZE, MODEL_SIZE);
-    input.context.fillStyle = "#fff";
-    input.context.fillRect(0, 0, MODEL_SIZE, MODEL_SIZE);
-    input.context.imageSmoothingQuality = "high";
-    input.context.drawImage(front, x, y, width, height);
-
-    let inference;
-    // In ml5 0.1.1, the tensor work and output serialization run before transfer's first await.
-    globalThis.ml5.tf.tidy(() => {
-      inference = model.transfer(input.canvas);
-    });
-    const generated = await withTimeout(inference, TRANSFER_LIMIT_MS, "Pix2Pix took too long to color the card.");
-    if (!(generated instanceof HTMLImageElement)) throw new Error("Pix2Pix did not return an image.");
-    const url = generated.currentSrc || generated.src;
-    try {
-      await withTimeout(generated.decode(), DECODE_LIMIT_MS, "The Pix2Pix result took too long to decode.");
-      if (generated.naturalWidth !== MODEL_SIZE || generated.naturalHeight !== MODEL_SIZE) {
-        throw new Error("Pix2Pix returned an image with unexpected dimensions.");
-      }
-
-      const crop = makeCanvas(width, height);
-      crop.context.drawImage(generated, x, y, width, height, 0, 0, width, height);
-      const result = new Image();
-      result.alt = front.alt;
-      result.src = crop.canvas.toDataURL("image/png");
-      await withTimeout(result.decode(), DECODE_LIMIT_MS, "The colored card took too long to decode.");
-      return result;
-    } finally {
-      if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+    // Invert the grayscale artwork into an alpha mask so the original edges stay smooth.
+    const mask = context.getImageData(0, 0, width, height);
+    for (let index = 0; index < mask.data.length; index += 4) {
+      mask.data[index + 3] = 255 - mask.data[index];
     }
+    context.putImageData(mask, 0, 0);
+
+    const ink = context.createLinearGradient(width * 0.14, 0, width * 0.86, height);
+    ink.addColorStop(0, palette.ink[2]);
+    ink.addColorStop(0.56, palette.ink[1]);
+    ink.addColorStop(1, palette.ink[0]);
+    context.globalCompositeOperation = "source-in";
+    context.fillStyle = ink;
+    context.fillRect(0, 0, width, height);
+
+    const background = context.createRadialGradient(
+      width * 0.36, height * 0.30, 0,
+      width * 0.36, height * 0.30, height * 0.75
+    );
+    background.addColorStop(0, palette.background[2]);
+    background.addColorStop(0.46, palette.background[1]);
+    background.addColorStop(1, palette.background[0]);
+    context.globalCompositeOperation = "destination-over";
+    context.fillStyle = background;
+    context.fillRect(0, 0, width, height);
+
+    const image = new Image();
+    image.alt = lineArt.alt;
+    image.src = canvas.toDataURL("image/png");
+    await image.decode();
+    return image;
   }
 
-  async function colorize(front) {
-    if (!(front instanceof HTMLImageElement)) throw new TypeError("Expected a card line drawing image.");
-    const model = await preload();
-    const result = transferQueue.then(() => transferCard(model, front));
-    transferQueue = result.catch(() => {});
-    return result;
-  }
-
-  globalThis.TarotCardColorizer = Object.freeze({ preload, colorize });
+  globalThis.TarotCardColorizer = Object.freeze({ pickPalettes, colorize });
 })();
