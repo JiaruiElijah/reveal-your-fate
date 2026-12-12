@@ -37,6 +37,7 @@ const beginButton = document.querySelector("#begin");
 const soundToggle = document.querySelector("#sound-toggle");
 const drawingStage = document.querySelector("#drawing-stage");
 const drawingTitle = document.querySelector("#drawing-title");
+const questionInput = document.querySelector("#reading-question");
 const drawingBokeh = document.querySelector("#drawing-bokeh");
 const dialPulse = document.querySelector(".dial-pulse");
 const readingStage = document.querySelector("#reading-stage");
@@ -50,8 +51,17 @@ const pickFan = document.querySelector("#pick-fan");
 const spread = document.querySelector("#reading-cards");
 const cardTemplate = document.querySelector("#reading-card-template");
 const restartButton = document.querySelector("#restart");
-const readMeaningsButton = document.querySelector("#read-meanings");
-const readingFooter = document.querySelector(".reading-footer");
+const viewReadingButton = document.querySelector("#read-meanings");
+const resultsScene = document.querySelector("#results-scene");
+const resultsTitle = document.querySelector("#results-title");
+const resultsQuestion = document.querySelector("#results-question");
+const resultsQuestionGroup = document.querySelector("#results-question-group");
+const resultsCards = document.querySelector("#results-cards");
+const resultsNextStep = document.querySelector("#results-next-step");
+const resultCardTemplate = document.querySelector("#result-card-template");
+const resultsTake = document.querySelector("#results-take");
+const resultsDetails = document.querySelector("#results-details");
+const resultsRestart = document.querySelector("#results-restart");
 const meaningScene = document.querySelector("#meaning-scene");
 const meaningCardStage = document.querySelector(".meaning-card-stage");
 const meaningCopy = document.querySelector(".meaning-copy");
@@ -124,7 +134,12 @@ window.setup = function setup() {
   }
   action.addEventListener("click", beginReading);
   restartButton.addEventListener("click", restartDrawing);
-  readMeaningsButton.addEventListener("click", () => showMeaning(0));
+  viewReadingButton.addEventListener("click", showResults);
+  resultsTake.addEventListener("click", () => {
+    if (readingPhase === "results") window.TarotReadingExport.open(getReadingResult());
+  });
+  resultsDetails.addEventListener("click", () => showMeaning(0));
+  resultsRestart.addEventListener("click", restartDrawing);
   meaningPrevious.addEventListener("click", previousMeaning);
   meaningNext.addEventListener("click", () => showMeaning(meaningIndex + 1));
   meaningRestart.addEventListener("click", restartDrawing);
@@ -344,6 +359,7 @@ function redo() {
 }
 
 function handleHistoryShortcut(event) {
+  if (event.target === questionInput) return;
   if (!(event.ctrlKey || event.metaKey) || event.altKey || readingPhase !== "drawing") return;
   const key = event.key.toLowerCase();
   if (key !== "z" && key !== "y") return;
@@ -384,9 +400,10 @@ function setReadingPhase(phase) {
   cardScene.hidden = phase !== "picking" && phase !== "spread";
   cardScene.dataset.mode = phase;
   pickFan.hidden = phase !== "picking";
+  resultsScene.hidden = phase !== "results";
   meaningScene.hidden = phase !== "meanings";
   if (meaningScene.hidden) stopMeaningReplay();
-  readingMessage.hidden = phase === "meanings";
+  readingMessage.hidden = phase === "meanings" || phase === "results";
 }
 
 function syncSoundToggle() {
@@ -570,6 +587,7 @@ async function beginReading() {
   try {
     // Guides are painted on the visible canvas, separate from the actual ink.
     const drawingSnapshot = drawingLayer.elt.toDataURL("image/png");
+    const question = questionInput.value.trim();
     const renderer = window.TarotPatternRenderer;
     const normalizedPattern = await renderer.prepare(drawingSnapshot);
     const patternImage = normalizedPattern.toDataURL("image/png");
@@ -587,7 +605,7 @@ async function beginReading() {
 
     const shuffled = readingCore.shuffleDeck(deck);
     draft = {
-      drawingSnapshot, normalizedPattern, strokes: capturePenStrokes(), selectedIds: [], busy: false,
+      drawingSnapshot, normalizedPattern, question, strokes: capturePenStrokes(), selectedIds: [], busy: false,
       slots: Array.from({ length: HAND_SIZE }, (_, index) => createCardSlot(index, back.src))
     };
     pickFan.inert = true;
@@ -733,7 +751,7 @@ async function pickCard(cardId, source) {
       openSpread(draft.slots.map((cardSlot) => cardSlot.querySelector("button"))),
       colorCardFronts(lineArt)
     ]);
-    readingPattern = { canvas: draft.normalizedPattern, strokes: draft.strokes };
+    readingPattern = { canvas: draft.normalizedPattern, strokes: draft.strokes, question: draft.question };
     draft.slots.forEach((cardSlot, index) => {
       const button = cardSlot.querySelector("button");
       button.addEventListener("click", () => revealCard(index, cardSlot, fronts[index]));
@@ -858,7 +876,11 @@ function clearReading() {
   pickFan.replaceChildren();
   spread.replaceChildren();
   restartButton.hidden = true;
-  readMeaningsButton.hidden = true;
+  viewReadingButton.hidden = true;
+  resultsQuestion.textContent = "";
+  resultsQuestionGroup.hidden = true;
+  resultsCards.replaceChildren();
+  resultsNextStep.textContent = "";
   meaningCard.removeAttribute("src");
   setReadingPhase("drawing");
 }
@@ -903,9 +925,9 @@ function revealCard(index, slot, front) {
     const revealedReading = reading;
     Promise.allSettled(revealAnimations).then(() => {
       if (reading !== revealedReading || readingPhase !== "spread") return;
-      readingMessage.textContent = "All 3 cards revealed. Select Read meanings to continue.";
+      readingMessage.textContent = "All 3 cards revealed.";
       restartButton.hidden = false;
-      readMeaningsButton.hidden = false;
+      viewReadingButton.hidden = false;
     });
   }
 }
@@ -930,22 +952,66 @@ function stopMeaningReplay() {
   meaningCardStage.querySelector(".card-stroke-replay")?.remove();
 }
 
+function getCardMeaning(index) {
+  const card = reading.cards[index];
+  const orientation = card.reversed === true ? "reversed" : "upright";
+  const meaning = window.TarotMeanings[card.cardId][orientation];
+  const image = spread.children[index].querySelector(".card-front img");
+  return { card, orientation, meaning, source: image.currentSrc || image.src };
+}
+
+function showResults() {
+  if (meaningTransitioning || (readingPhase !== "spread" && readingPhase !== "meanings")) return;
+  if (readingCore.revealedCount(reading) !== HAND_SIZE) return;
+
+  const { question, cards, nextStep } = getReadingResult();
+  resultsQuestion.textContent = question;
+  resultsQuestionGroup.hidden = !question;
+  resultsCards.replaceChildren(...cards.map(({ name, orientation, headline, body, source }) => {
+    const tile = resultCardTemplate.content.firstElementChild.cloneNode(true);
+    const image = tile.querySelector(".result-card-art");
+    image.src = source;
+    image.classList.toggle("is-reversed", orientation === "reversed");
+    tile.querySelector(".result-card-name").textContent = name;
+    tile.querySelector(".result-card-orientation").textContent = orientation;
+    tile.querySelector(".result-card-headline").textContent = headline;
+    tile.querySelector(".result-card-body").textContent = body;
+    return tile;
+  }));
+  resultsNextStep.textContent = nextStep;
+  setReadingPhase("results");
+  resultsScene.scrollIntoView({ block: "start" });
+  resultsTitle.focus({ preventScroll: true });
+}
+
+function getReadingResult() {
+  const cards = reading.cards.map((_, index) => {
+    const { card, orientation, meaning, source } = getCardMeaning(index);
+    return { name: card.name, orientation, source, ...meaning };
+  });
+  const last = cards.at(-1);
+  const split = last.body.lastIndexOf(". ");
+  const nextStep = last.body.slice(split + 2);
+  last.body = last.body.slice(0, split + 1);
+  return { question: readingPattern.question, symbol: readingPattern.canvas, cards, nextStep };
+}
+
 async function showMeaning(index) {
-  if (readingPhase !== "spread" && readingPhase !== "meanings") return;
+  if (readingPhase !== "results" && readingPhase !== "meanings") return;
   if (meaningTransitioning || readingCore.revealedCount(reading) !== HAND_SIZE || index < 0 || index >= HAND_SIZE) return;
   void sounds?.unlock();
 
-  const fromSpread = readingPhase === "spread";
+  const fromResults = readingPhase === "results";
   const animated = !reducedMotion.matches;
   const animations = [];
   meaningTransitioning = true;
-  cardScene.inert = true;
+  resultsScene.inert = true;
   meaningScene.inert = true;
   stopMeaningReplay();
 
   try {
     if (animated) {
-      await leaveMeaningView(fromSpread, animations);
+      await leaveMeaningView(fromResults, animations);
       meaningScene.dataset.meaningEntering = "";
     }
 
@@ -964,7 +1030,7 @@ async function showMeaning(index) {
   } finally {
     delete meaningScene.dataset.meaningEntering;
     animations.forEach((animation) => animation.cancel());
-    cardScene.inert = false;
+    resultsScene.inert = false;
     meaningScene.inert = false;
     meaningTransitioning = false;
     if (readingPhase === "meanings") meaningTitle.focus({ preventScroll: true });
@@ -972,12 +1038,9 @@ async function showMeaning(index) {
 }
 
 function renderMeaning(index) {
-  const card = reading.cards[index];
-  const orientation = card.reversed === true ? "reversed" : "upright";
-  const meaning = window.TarotMeanings[card.cardId][orientation];
-  const image = spread.children[index].querySelector(".card-front img");
+  const { card, orientation, meaning, source } = getCardMeaning(index);
   meaningIndex = index;
-  meaningCard.src = image.currentSrc || image.src;
+  meaningCard.src = source;
   meaningCard.alt = `${card.name}, ${orientation}`;
   meaningCard.classList.toggle("is-reversed", orientation === "reversed");
   meaningPosition.textContent = `Card ${index + 1} of ${HAND_SIZE}`;
@@ -986,29 +1049,26 @@ function renderMeaning(index) {
   meaningOrientation.textContent = orientation;
   meaningHeadline.textContent = meaning.headline;
   meaningBody.textContent = meaning.body;
-  meaningPrevious.textContent = index === 0 ? "Back to cards" : "Previous card";
+  meaningPrevious.textContent = index === 0 ? "Back to reading" : "Previous card";
   meaningNext.hidden = index === HAND_SIZE - 1;
   meaningRestart.hidden = index !== HAND_SIZE - 1;
 }
 
-async function leaveMeaningView(fromSpread, animations) {
-  const labels = fromSpread
-    ? [readingMessage, ...spread.querySelectorAll(".card-caption"), readingFooter]
-    : [meaningCopy];
-  const fade = labels.map((label) => label.animate([
+async function leaveMeaningView(fromResults, animations) {
+  const fade = (fromResults ? resultsScene : meaningCopy).animate([
     { opacity: 1, transform: "translateY(0)" },
     { opacity: 0, transform: "translateY(-7px)" }
-  ], { duration: fromSpread ? 240 : 165, easing: "ease-in", fill: "both" }));
-  animations.push(...fade);
-  await Promise.all(fade.map((animation) => animation.finished));
+  ], { duration: fromResults ? 240 : 165, easing: "ease-in", fill: "both" });
+  animations.push(fade);
+  await fade.finished;
+  if (fromResults) return;
 
-  const cards = fromSpread ? spread : meaningCardStage;
-  const distance = cards.getBoundingClientRect().right + 48;
-  const slide = cards.animate([
+  const distance = meaningCardStage.getBoundingClientRect().right + 48;
+  const slide = meaningCardStage.animate([
     { opacity: 1, transform: "translateX(0)" },
     { opacity: .95, transform: `translateX(${-distance * .62}px)`, offset: .68 },
     { opacity: 0, transform: `translateX(${-distance}px)` }
-  ], { duration: fromSpread ? 520 : 315, easing: "cubic-bezier(.4,0,.7,1)", fill: "both" });
+  ], { duration: 315, easing: "cubic-bezier(.4,0,.7,1)", fill: "both" });
   animations.push(slide);
   await slide.finished;
 }
@@ -1045,14 +1105,13 @@ function previousMeaning() {
   if (meaningIndex > 0) {
     showMeaning(meaningIndex - 1);
   } else {
-    setReadingPhase("spread");
-    readMeaningsButton.focus();
+    showResults();
   }
 }
 
 function restartDrawing() {
   if (meaningTransitioning) return;
-  if (readingPhase !== "spread" && readingPhase !== "meanings") return;
+  if (readingPhase !== "spread" && readingPhase !== "results" && readingPhase !== "meanings") return;
   if (readingCore.revealedCount(reading) !== HAND_SIZE) return;
   hasInk = false;
   tool = "pen";
@@ -1060,6 +1119,7 @@ function restartDrawing() {
   penStrokeHistory = null;
   undoHistory.length = 0;
   redoHistory.length = 0;
+  questionInput.value = "";
   drawingLayer.clear();
   clearReading();
   updateInterface();

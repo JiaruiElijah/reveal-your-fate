@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Reveal Your Fate</title>
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=reading-results">
   <script src="./vendor/p5.min.js" defer></script>
   <script src="./vendor/ml5.min.js" defer></script>
   <script src="./arcana-deck.js" defer></script>
@@ -18,7 +18,8 @@
   <script src="./stroke-trail.js" defer></script>
   <script src="./card-stroke-replay.js" defer></script>
   <script src="./card-sounds.js" defer></script>
-  <script src="./main.js?v=pix2pix-hue" defer></script>
+  <script src="./reading-export.js" defer></script>
+  <script src="./main.js?v=reading-results" defer></script>
 </head>
 <body>
   <main>
@@ -37,6 +38,11 @@
       <header class="drawing-heading">
         <h1 id="drawing-title" tabindex="-1">Draw your symbol</h1>
         <p id="instruction"><span id="message" role="status">Draw in any quadrant.</span></p>
+        <label class="reading-question-field" for="reading-question">
+          <span>Your question</span>
+          <input id="reading-question" type="text" maxlength="180" autocomplete="off" dir="auto"
+            placeholder="What would you like to explore?">
+        </label>
       </header>
       <div class="drawing-board">
         <div class="dial-engraving" aria-hidden="true">
@@ -88,9 +94,28 @@
         <ol id="reading-cards" aria-label="Your three cards"></ol>
         <div class="reading-footer">
           <button id="restart" class="text-action" type="button" hidden>Draw again</button>
-          <button id="read-meanings" class="text-action" type="button" hidden>Read meanings <span aria-hidden="true">→</span></button>
+          <button id="read-meanings" class="text-action" type="button" hidden>View your reading <span aria-hidden="true">→</span></button>
         </div>
       </div>
+      <section id="results-scene" aria-labelledby="results-title" hidden>
+        <header class="results-heading">
+          <h1 id="results-title" tabindex="-1">Your reading</h1>
+          <div id="results-question-group" hidden>
+            <p>Your question</p>
+            <blockquote id="results-question" dir="auto"></blockquote>
+          </div>
+        </header>
+        <ol id="results-cards" aria-label="Card interpretations"></ol>
+        <section class="results-next" aria-labelledby="results-next-title">
+          <h2 id="results-next-title">Next step</h2>
+          <p id="results-next-step"></p>
+        </section>
+        <div class="results-actions">
+          <button id="results-take" class="text-action" type="button">Take your reading</button>
+          <button id="results-details" class="text-action" type="button">Read one card at a time</button>
+          <button id="results-restart" class="text-action" type="button">Draw again</button>
+        </div>
+      </section>
       <section id="meaning-scene" aria-labelledby="meaning-title" hidden>
         <div class="meaning-layout">
           <div class="meaning-card-stage"><img id="meaning-card" alt=""></div>
@@ -101,7 +126,7 @@
             <h2 id="meaning-headline"></h2>
             <p id="meaning-body"></p>
             <nav class="meaning-nav" aria-label="Card meanings">
-              <button id="meaning-prev" class="text-action" type="button">Back to cards</button>
+              <button id="meaning-prev" class="text-action" type="button">Back to reading</button>
               <button id="meaning-next" class="text-action" type="button">Next card <span aria-hidden="true">→</span></button>
               <button id="meaning-restart" class="text-action" type="button" hidden>Draw again</button>
             </nav>
@@ -121,8 +146,28 @@
           <p class="card-caption" hidden><strong></strong><span></span></p>
         </li>
       </template>
+      <template id="result-card-template">
+        <li class="result-card">
+          <img class="result-card-art" alt="">
+          <div>
+            <h2 class="result-card-name"></h2>
+            <p class="result-card-orientation"></p>
+            <h3 class="result-card-headline"></h3>
+            <p class="result-card-body"></p>
+          </div>
+        </li>
+      </template>
     </section>
   </main>
+  <dialog id="take-reading-dialog" aria-labelledby="take-reading-title">
+    <h2 id="take-reading-title">Take your reading</h2>
+    <p id="take-reading-message" role="status"></p>
+    <a id="take-reading-link" hidden><img id="take-reading-qr" alt="Scan to open your reading"></a>
+    <div class="take-reading-actions">
+      <a id="take-reading-download" class="text-action" download="reveal-your-fate.png" hidden>Download image</a>
+      <form method="dialog"><button class="text-action">Close</button></form>
+    </div>
+  </dialog>
   <button id="sound-toggle" type="button" aria-label="Sound effects" aria-pressed="false" hidden disabled>
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
       <path d="M11 5 6 9H3v6h3l5 4z" />
