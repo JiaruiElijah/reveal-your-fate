@@ -19,7 +19,7 @@
   <script src="./card-stroke-replay.js" defer></script>
   <script src="./card-sounds.js" defer></script>
   <script src="./reading-export.js" defer></script>
-  <script src="./main.js?v=reading-results" defer></script>
+  <script src="./main.js?v=reading-next" defer></script>
 </head>
 <body>
   <main>
@@ -94,7 +94,7 @@
         <ol id="reading-cards" aria-label="Your three cards"></ol>
         <div class="reading-footer">
           <button id="restart" class="text-action" type="button" hidden>Draw again</button>
-          <button id="read-meanings" class="text-action" type="button" hidden>View your reading <span aria-hidden="true">→</span></button>
+          <button id="read-meanings" class="text-action" type="button" aria-label="Next, view your reading" hidden>Next <span aria-hidden="true">→</span></button>
         </div>
       </div>
       <section id="results-scene" aria-labelledby="results-title" hidden>

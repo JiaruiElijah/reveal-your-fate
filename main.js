@@ -915,7 +915,9 @@ function revealCard(index, slot, front) {
   slot.classList.add("is-revealed");
   caption.hidden = false;
   const flips = slot.querySelector(".card-turn").getAnimations();
-  revealAnimations[index] = Promise.allSettled(flips.map((flip) => flip.finished)).then(() => {
+  const flipFinished = Promise.allSettled(flips.map((flip) => flip.finished));
+  revealAnimations[index] = flipFinished;
+  void flipFinished.then(() => {
     if (readingPhase === "spread") return playDrawingReplay(card, frontFace);
   });
 
@@ -928,6 +930,7 @@ function revealCard(index, slot, front) {
       readingMessage.textContent = "All 3 cards revealed.";
       restartButton.hidden = false;
       viewReadingButton.hidden = false;
+      if (document.activeElement === button) viewReadingButton.focus();
     });
   }
 }
